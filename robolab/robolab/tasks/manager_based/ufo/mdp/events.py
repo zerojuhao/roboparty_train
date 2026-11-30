@@ -158,7 +158,7 @@ def reset_root_state_from_motion(env: ManagerBasedRLEnv, env_ids, command_name: 
 
 def randomize_camera_offsets(
     env: ManagerBasedEnv,
-    env_ids: torch.Tensor | None,
+    env_ids: torch.Tensor | slice | None,
     asset_cfg: SceneEntityCfg,
     offset_pose_ranges: dict[str, tuple[float, float]],
     distribution: Literal["uniform", "log_uniform", "gaussian"] = "uniform",
@@ -178,6 +178,10 @@ def randomize_camera_offsets(
     # resolve environment ids
     if env_ids is None:
         env_ids = torch.arange(env.scene.num_envs, device=sensor._device)
+    elif isinstance(env_ids, slice):
+        env_ids = torch.arange(env.scene.num_envs, device=sensor._device)[env_ids]
+    if env_ids.numel() == 0:
+        return
 
     # get the camera pose
     camera_offset_pos = torch.tensor(list(sensor.cfg.offset.pos), device=sensor._device).repeat(sensor._view.count, 1)
@@ -308,27 +312,3 @@ def reset_joint_state_from_motion(
         # Contacts must be recomputed after both the root and joints match the frame.
         root_states = robot.data.root_link_state_w.torch[env_ids].clone()
         correct_terrain_penetration(env, env_ids, root_states)
-
-
-def push_robot_by_setting_base_velocity(env: ManagerBasedRLEnv, env_ids, velocity_range: dict):
-    """Apply a sampled base-velocity disturbance for tasks that explicitly use pushes."""
-    robot = env.scene["robot"]
-    if env_ids is None or env_ids == slice(None):
-        env_ids = torch.arange(env.num_envs, device=env.device)
-    elif isinstance(env_ids, slice):
-        env_ids = torch.arange(env.num_envs, device=env.device)[env_ids]
-    elif torch.is_tensor(env_ids):
-        env_ids = env_ids.to(device=env.device, dtype=torch.long)
-    else:
-        env_ids = torch.as_tensor(env_ids, device=env.device, dtype=torch.long)
-    if env_ids.numel() == 0:
-        return
-    lin = robot.data.root_lin_vel_w.torch[env_ids]
-    vel_lin = torch.zeros_like(lin)
-    vel_ang = torch.zeros_like(lin)
-    for key, (lo, hi) in velocity_range.items():
-        idx = {"x": 0, "y": 1, "z": 2, "roll": 0, "pitch": 1, "yaw": 2}[key]
-        target = vel_ang if key in ("roll", "pitch", "yaw") else vel_lin
-        target[:, idx] = torch.rand_like(target[:, idx]) * (hi - lo) + lo
-    target_velocity = torch.cat((vel_lin, vel_ang), dim=-1)
-    robot.write_root_velocity_to_sim_index(root_velocity=target_velocity, env_ids=env_ids)

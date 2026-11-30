@@ -248,7 +248,7 @@ class PUFOObservationsCfg:
 class PUFOEventCfg:
     randomize_rigid_body_material = EventTerm(
         func=mdp.randomize_rigid_body_material,
-        mode="startup",
+        mode="reset",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
             "static_friction_range": (0.3, 1.6),
@@ -260,30 +260,45 @@ class PUFOEventCfg:
     )
     randomize_rigid_body_com = EventTerm(
         func=mdp.randomize_rigid_body_com,
-        mode="startup",
+        mode="reset",
         params={
-            "asset_cfg": SceneEntityCfg("robot", body_names="waist_yaw_link"),
+            "asset_cfg": SceneEntityCfg("robot", body_names=["base_link", "waist_yaw_link"]),
             "com_range": {"x": (-0.03, 0.03), "y": (-0.03, 0.03), "z": (-0.03, 0.03)},
         },
     )
     scale_link_mass = EventTerm(
         func=mdp.randomize_rigid_body_mass,
-        mode="startup",
+        mode="reset",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
-            "mass_distribution_params": (0.9, 1.1),
+            "mass_distribution_params": (0.8, 1.2),
             "operation": "scale",
         },
     )
     scale_actuator_gains = EventTerm(
         func=mdp.randomize_actuator_gains,
-        mode="startup",
+        mode="reset",
         params={
-            "asset_cfg": SceneEntityCfg("robot", joint_names=[".*_joint"]),
+            "asset_cfg": SceneEntityCfg("robot", joint_names=[".*"]),
             "stiffness_distribution_params": (0.8, 1.2),
             "damping_distribution_params": (0.8, 1.2),
             "operation": "scale",
         },
+    )
+    scale_joint_parameters = EventTerm(
+        func=mdp.randomize_joint_parameters,
+        mode="reset",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", joint_names=[".*_joint"]),
+            "friction_distribution_params": (0.8, 1.2),
+            "armature_distribution_params": (0.8, 1.2),
+            "operation": "scale",
+        },
+    )
+    randomize_joint_calibration = EventTerm(
+        func=mdp.randomize_joint_calibration,
+        mode="reset",
+        params={"offset_range": (-0.03, 0.03)},
     )
     resample_motion = EventTerm(
         func=mdp.resample_motion_for_reset,
@@ -301,7 +316,7 @@ class PUFOEventCfg:
     )
     randomize_camera_offset = EventTerm(
         func=mdp.randomize_camera_offsets,
-        mode="startup",
+        mode="reset",
         params={
             "asset_cfg": SceneEntityCfg("camera"),
             "offset_pose_ranges": {
@@ -316,19 +331,10 @@ class PUFOEventCfg:
         },
     )
     push_robot = EventTerm(
-        func=mdp.push_robot_by_setting_base_velocity,
+        func=mdp.push_by_setting_velocity,
         mode="interval",
-        interval_range_s=(1.0, 3.0),
-        params={
-            "velocity_range": {
-                "x": (-1.0, 1.0),
-                "y": (-1.0, 1.0),
-                "z": (0.0, 0.0),
-                "roll": (-1.0, 1.0),
-                "pitch": (-1.0, 1.0),
-                "yaw": (-1.0, 1.0),
-            },
-        },
+        interval_range_s=(5.0, 10.0),
+        params={"velocity_range": {"x": (-0.5, 0.5), "y": (-0.5, 0.5), "yaw": (-0.5, 0.5)}},
     )
 
 

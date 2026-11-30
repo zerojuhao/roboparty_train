@@ -54,9 +54,6 @@ class UFOSceneCfg(InteractiveSceneCfg):
     )
     robot = RP1_24DOF_CFG.replace(
         prim_path="{ENV_REGEX_NS}/Robot",
-        actuators={
-            "all_joints": RP1_24DOF_CFG.actuators["all_joints"].replace(min_delay=0, max_delay=0),
-        },
     )
     light = AssetBaseCfg(prim_path="/World/light", spawn=sim_utils.DistantLightCfg(color=(0.75, 0.75, 0.75), intensity=3000.0))
     contact_forces = TerrainContactSensorCfg(
@@ -148,17 +145,18 @@ class UFOEventCfg:
         mode="reset",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
-            "static_friction_range": (0.3, 1.7),
-            "dynamic_friction_range": (0.3, 1.7),
-            "restitution_range": (0.0, 0.0),
+            "static_friction_range": (0.3, 1.6),
+            "dynamic_friction_range": (0.3, 1.6),
+            "restitution_range": (0.05, 0.5),
             "num_buckets": 64,
+            "make_consistent": True,
         },
     )
     randomize_rigid_body_com = EventTerm(
         func=mdp.randomize_rigid_body_com,
         mode="reset",
         params={
-            "asset_cfg": SceneEntityCfg("robot", body_names="waist_yaw_link"),
+            "asset_cfg": SceneEntityCfg("robot", body_names=["base_link", "waist_yaw_link"]),
             "com_range": {"x": (-0.03, 0.03), "y": (-0.03, 0.03), "z": (-0.03, 0.03)},
         },
     )
@@ -181,6 +179,16 @@ class UFOEventCfg:
             "operation": "scale",
         },
     )
+    scale_joint_parameters = EventTerm(
+        func=mdp.randomize_joint_parameters,
+        mode="reset",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", joint_names=[".*_joint"]),
+            "friction_distribution_params": (0.8, 1.2),
+            "armature_distribution_params": (0.8, 1.2),
+            "operation": "scale",
+        },
+    )
     resample_motion = EventTerm(
         func=mdp.resample_motion_for_reset,
         mode="reset",
@@ -190,7 +198,7 @@ class UFOEventCfg:
     randomize_joint_calibration = EventTerm(
         func=mdp.randomize_joint_calibration,
         mode="reset",
-        params={"offset_range": (-0.01, 0.01)},
+        params={"offset_range": (-0.03, 0.03)},
     )
     reset_root_state = EventTerm(
         func=mdp.reset_root_state_from_motion,
@@ -203,19 +211,10 @@ class UFOEventCfg:
         params={"command_name": "motion", "joint_pos_range": (0.0, 0.0)},
     )
     push_robot = EventTerm(
-        func=mdp.push_robot_by_setting_base_velocity,
+        func=mdp.push_by_setting_velocity,
         mode="interval",
-        interval_range_s=(1.0, 3.0),
-        params={
-            "velocity_range": {
-                "x": (-1.0, 1.0),
-                "y": (-1.0, 1.0),
-                "z": (0.0, 0.0),
-                "roll": (-1.0, 1.0),
-                "pitch": (-1.0, 1.0),
-                "yaw": (-1.0, 1.0),
-            },
-        },
+        interval_range_s=(5.0, 10.0),
+        params={"velocity_range": {"x": (-0.5, 0.5), "y": (-0.5, 0.5), "yaw": (-0.5, 0.5)}},
     )
 
 

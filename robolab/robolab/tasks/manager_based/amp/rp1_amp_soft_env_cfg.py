@@ -437,14 +437,14 @@ class SoftEventCfg(EventCfg):
         mode='reset',
         params={
             'asset_cfg': SceneEntityCfg('robot', body_names='.*'),
-            'com_range': {'x': (-0.02, 0.02), 'y': (-0.02, 0.02), 'z': (-0.02, 0.02)},
+            "com_range": {"x": (-0.02, 0.02), "y": (-0.02, 0.02), "z": (-0.02, 0.02)},
         },
     )
     push_robot = EventTerm(
         func=mdp.push_by_setting_velocity,
-        mode='interval',
+        mode="interval",
         interval_range_s=(5.0, 10.0),
-        params={'velocity_range': {'x': (-0.3, 0.3), 'y': (-0.3, 0.3), 'yaw': (-0.3, 0.3)}},
+        params={"velocity_range": {"x": (-0.5, 0.5), "y": (-0.5, 0.5), "yaw": (-0.5, 0.5)}},
     )
     sustained_standing_push = EventTerm(
         func=sustained_standing_push,
