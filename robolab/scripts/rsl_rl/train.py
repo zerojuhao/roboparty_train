@@ -137,6 +137,7 @@ import torch
 import gymnasium as gym
 
 from rsl_rl.runners import DistillationRunner, FbCprRunner, OnPolicyRunner
+from rsl_rl.utils import distributed_device_index
 
 from isaaclab.envs import (
     DirectMARLEnv,
@@ -202,7 +203,7 @@ def _init_process_group_if_needed() -> None:
     if world_size <= 1 or torch.distributed.is_initialized():
         return
     torch.distributed.init_process_group(backend="nccl")
-    torch.cuda.set_device(int(os.getenv("LOCAL_RANK", "0")))
+    torch.cuda.set_device(distributed_device_index())
 
 
 def _broadcast_log_run_name(log_run_name: str, global_rank: int) -> str:

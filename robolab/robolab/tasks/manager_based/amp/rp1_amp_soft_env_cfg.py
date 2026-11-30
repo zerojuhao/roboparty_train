@@ -24,7 +24,7 @@ from .amp_env_cfg import ANIMATION_TERM_NAME, AmpEnvCfg, EventCfg
 from .mdp.arm_compliance import arm_compliance, full_body_return
 from .mdp.body_compliance import body_compliance
 from .mdp.commands import FilteredUniformVelocityCommandCfg
-from .mdp.events import randomize_joint_setpoint_offset, sustained_standing_push
+from .mdp.events import sustained_standing_push
 from .mdp.force_estimation import compact_interaction_critic_state, force_vel_target
 from .mdp.soft import (
     SoftVelocityCommand, amp_task_route, soft_feet_air_time, soft_undesired_contacts, yaw_compliance,
@@ -373,52 +373,24 @@ class SoftRewardsCfg:
             ),
         },
     )
-    sound_suppression = RewTerm(
-        func=mdp.sound_suppression,
-        weight=-0.5,
-        params={
-            'sensor_cfg': SceneEntityCfg(
-                'contact_forces',
-                body_names=['left_ankle_roll_link', 'right_ankle_roll_link'],
-                preserve_order=True,
-            ),
-            'asset_cfg': SceneEntityCfg(
-                'robot',
-                body_names=['left_ankle_roll_link', 'right_ankle_roll_link'],
-                preserve_order=True,
-            ),
-            'contact_threshold': 1.0,
-        },
-    )
     feet_contact_force_l2 = RewTerm(
         func=mdp.feet_contact_force_l2,
-        weight=-3.0,
+        weight=-1.0,
         params={
             'sensor_cfg': SceneEntityCfg('contact_forces', body_names='.*_ankle_roll_link'),
             'asset_cfg': SceneEntityCfg('robot'),
             'command_name': 'base_velocity',
             'force_threshold': 1.5,
             'low_force_threshold': 1.0,
-            'low_speed': 1.2,
+            'low_speed': 1.5,
             'high_speed': 2.0,
-            'peak_weight': 0.7,
-            'mean_weight': 0.2,
-            'rising_weight': 1.0,
-            'in_place_turn_weights': None,
-        },
-    )
-    feet_landing_peak_l2 = RewTerm(
-        func=mdp.feet_landing_peak_l2,
-        weight=-1.0,
-        params={
-            'sensor_cfg': SceneEntityCfg('contact_forces', body_names=['left_ankle_roll_link', 'right_ankle_roll_link'], preserve_order=True),
-            'asset_cfg': SceneEntityCfg('robot'),
-            'peak_threshold_bw': 1.0,
+            'peak_weight': 2.0 / 3.0,
+            'mean_weight': 1.0 / 3.0,
         },
     )
     feet_impact_velocity_l2 = RewTerm(
         func=mdp.feet_impact_velocity_l2,
-        weight=-1.0,
+        weight=0.0,
         params={
             'sensor_cfg': SceneEntityCfg('contact_forces', body_names='.*_ankle_roll_link'),
             'asset_cfg': SceneEntityCfg('robot', body_names='.*_ankle_roll_link'),
@@ -442,7 +414,7 @@ class SoftRewardsCfg:
         },
     )
     action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-0.01)
-    action_second_difference_l2 = RewTerm(func=mdp.action_second_difference_l2, weight=-0.01)
+    action_second_difference_l2 = RewTerm(func=mdp.action_jerk_l2, weight=-0.01)
     joint_vel_l2 = RewTerm(func=mdp.joint_vel_l2, weight=-2e-4)
     joint_torques_l2 = RewTerm(func=mdp.joint_torques_l2, weight=-1e-5)
     joint_energy = RewTerm(func=mdp.joint_energy, weight=-1e-5)
@@ -451,7 +423,6 @@ class SoftRewardsCfg:
         weight=-0.1,
         params={
             'limit_ratio': 0.95,
-            'use_substep_peak': True,
             'asset_cfg': SceneEntityCfg('robot', joint_names=['.*']),
         },
     )
@@ -463,40 +434,11 @@ class SoftRewardsCfg:
 class SoftEventCfg(EventCfg):
     randomize_rigid_body_com = EventTerm(
         func=mdp.randomize_rigid_body_com,
-        mode='startup',
-        params={
-            'asset_cfg': SceneEntityCfg('robot', body_names=['base_link', 'waist_yaw_link']),
-            'com_range': {'x': (-0.03, 0.03), 'y': (-0.03, 0.03), 'z': (-0.03, 0.03)},
-        },
-    )
-    # Resampled every reset from the cached defaults (not cumulative). Dry friction 0.1 N*m x (0.5, 5.0)
-    # = 0.05-0.5 N*m, so a released arm can stall on friction as on the real robot. The same factor
-    # also scales viscous friction (0.01 -> 0.005-0.05).
-    scale_joint_parameters = EventTerm(
-        func=mdp.randomize_joint_parameters,
         mode='reset',
-        params={
-            'asset_cfg': SceneEntityCfg('robot', joint_names=['.*_joint']),
-            'friction_distribution_params': (0.5, 5.0),
-            'armature_distribution_params': (0.8, 1.2),
-            'operation': 'scale',
-        },
-    )
-    # Link mass x0.8-1.2 (all bodies, startup); wider than the shared 0.9-1.1 so the real arm's smaller sag is covered.
-    scale_link_mass = EventTerm(
-        func=mdp.randomize_rigid_body_mass,
-        mode='startup',
         params={
             'asset_cfg': SceneEntityCfg('robot', body_names='.*'),
-            'mass_distribution_params': (0.8, 1.2),
-            'operation': 'scale',
+            'com_range': {'x': (-0.02, 0.02), 'y': (-0.02, 0.02), 'z': (-0.02, 0.02)},
         },
-    )
-    # SuperMimic-style hidden joint zero/calibration error: setpoint-only offset, resampled every reset.
-    randomize_joint_setpoint_offset = EventTerm(
-        func=randomize_joint_setpoint_offset,
-        mode='reset',
-        params={'offset_range': (-0.03, 0.03)},
     )
     push_robot = EventTerm(
         func=mdp.push_by_setting_velocity,
@@ -561,6 +503,8 @@ class RP1AmpSoftEnvCfg(AmpEnvCfg):
     def __post_init__(self):
         super().__post_init__()
         self.actions.joint_pos.scale = 0.25
+        # The RP1 parent restricts this event to the base and waist.
+        self.events.randomize_rigid_body_com.params['asset_cfg'] = SceneEntityCfg('robot', body_names='.*')
         self.scene.robot = RP1_24DOF_CFG.replace(prim_path='{ENV_REGEX_NS}/Robot')
         self.scene.robot.init_state.pos = (0.0, 0.0, 0.78)
         self.sim.use_newton_actuators = False
@@ -585,8 +529,6 @@ class RP1AmpSoftEnvCfg(AmpEnvCfg):
         }
         dataset.sampling_mode = 'command_match'
         dataset.command_name = 'base_velocity'
-        dataset.command_match_static_threshold = 0.05
-        dataset.command_match_static_motion_names = ('stand_still',)
 
 
 @configclass

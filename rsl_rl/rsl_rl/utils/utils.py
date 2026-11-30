@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import importlib
+import os
 import pkgutil
 import torch
 import warnings
@@ -16,6 +17,16 @@ from tensordict import TensorDict
 from typing import Any, Callable
 
 import rsl_rl
+
+
+def distributed_device_index() -> int:
+    """CUDA index of this rank's GPU, matching Isaac Lab's distributed device resolution.
+
+    The local rank indexes the visible GPUs. A launcher that exposes one GPU per process leaves
+    only index 0, which every rank beyond the visible count then uses.
+    """
+    local_rank = int(os.getenv("LOCAL_RANK", "0"))
+    return local_rank if local_rank < torch.cuda.device_count() else 0
 
 
 def get_param(param: Any, idx: int) -> Any:

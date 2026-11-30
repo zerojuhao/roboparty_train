@@ -261,7 +261,6 @@ class PufoAgent(FbCprAuxAgent):
         done = done.to(device=self.device, dtype=torch.bool).reshape(-1, 1)
         counts = step_count.to(device=self.device, dtype=torch.long).reshape(-1)
         length = int(self.cfg.rollout_expert_trajectories_length)
-        next_z = state.z.clone()
         next_heading_target = state.heading_target_world.clone()
         next_velocity_target = state.velocity_target_world.clone()
         next_velocity_valid = state.velocity_valid.clone()
@@ -274,7 +273,6 @@ class PufoAgent(FbCprAuxAgent):
             indices = counts[ids].remainder(length)
             lengths = torch.full_like(indices, length)
         next_indices = torch.minimum(indices + 1, lengths - 1)
-        next_z[ids] = state.tracking_z[rows, next_indices]
         next_heading_target[ids] = state.tracking_heading_world[rows, next_indices]
         next_velocity_target[ids] = state.tracking_velocity_world[rows, next_indices]
         next_velocity_valid[ids] = state.tracking_velocity_valid[rows, next_indices]
@@ -300,7 +298,6 @@ class PufoAgent(FbCprAuxAgent):
         return {
             "heading_next": next_heading,
             "velocity_next": next_velocity,
-            "heading_z_next": next_z,
             "heading_valid": heading_valid,
             "velocity_valid": velocity_valid,
             "heading_context_continues": continues,
@@ -360,7 +357,6 @@ class PufoAgent(FbCprAuxAgent):
         required = {
             "heading_next",
             "velocity_next",
-            "heading_z_next",
             "heading_valid",
             "velocity_valid",
             "heading_context_continues",
@@ -444,13 +440,17 @@ class PufoAgent(FbCprAuxAgent):
     def _context_batch(self, train_batch, obs, next_obs, z, discount):
         metadata = train_batch["aux_rewards"]
         continues = metadata["heading_context_continues"].to(self.device).reshape(-1).bool()
+        # While a context continues, its next latent is the z of the following replay row. A context
+        # that ends (reference exhausted, reset, or no heading target) has zero discount, so the
+        # bootstrap latent of those rows never reaches a loss; the current z keeps them finite.
+        next_z = torch.where(continues.unsqueeze(-1), train_batch["next"]["z"].to(self.device), z)
         return {
             "actor_obs": obs,
             "next_actor_obs": next_obs,
             "obs": self._full_in_from_parts(obs),
             "next_obs": self._full_in_from_parts(next_obs),
             "z": z,
-            "next_z": metadata["heading_z_next"].to(self.device),
+            "next_z": next_z,
             "discount": float(self.cfg.discount) * continues,
             "heading_valid": metadata["heading_valid"].to(self.device).reshape(-1).bool(),
             "velocity_valid": metadata["velocity_valid"].to(self.device).reshape(-1).bool(),

@@ -287,7 +287,7 @@ class EventCfg:
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
-            "mass_distribution_params": (0.9, 1.1),
+            "mass_distribution_params": (0.8, 1.2),
             "operation": "scale",
         },
     )
@@ -301,37 +301,25 @@ class EventCfg:
             "operation": "scale",
         },
     )
+    # Resampled every reset from the cached defaults (not cumulative); the friction factor scales dry and viscous friction.
     scale_joint_parameters = EventTerm(
         func=mdp.randomize_joint_parameters,
-        mode="startup",
+        mode="reset",
         params={
             "asset_cfg": SceneEntityCfg("robot", joint_names=[".*_joint"]),
-            "friction_distribution_params": (1.0, 1.0),
+            "friction_distribution_params": (0.8, 1.2),
             "armature_distribution_params": (0.8, 1.2),
             "operation": "scale",
         },
     )
+    # Hidden joint zero/calibration error: only the position setpoint moves, resampled every reset.
+    randomize_joint_setpoint_offset = EventTerm(
+        func=mdp.randomize_joint_setpoint_offset,
+        mode="reset",
+        params={"offset_range": (-0.03, 0.03)},
+    )
 
     # reset
-    reset_base = EventTerm(
-        func=mdp.reset_root_state_uniform,
-        mode="reset",
-        params={
-            "pose_range": {
-                "x": (-0.0, 0.0),
-                "y": (-0.0, 0.0),
-                "yaw": (-3.14, 3.14),
-            },
-            "velocity_range": {
-                "x": (-0.5, 0.5),
-                "y": (-0.5, 0.5),
-                "z": (-0.5, 0.5),
-                "roll": (-0.2, 0.2),
-                "pitch": (-0.2, 0.2),
-                "yaw": (-0.2, 0.2),
-            },
-        },
-    )
     reset_from_ref = EventTerm(
         func=mdp.reset_from_ref,
         mode="reset",
@@ -339,15 +327,7 @@ class EventCfg:
             "animation": ANIMATION_TERM_NAME,
         },
     )
-    # reset_robot_joints = EventTerm(
-    #     func=mdp.reset_joints_by_scale,
-    #     mode="reset",
-    #     params={
-    #         "position_range": (0.8, 1.2),
-    #         "velocity_range": (0.0, 0.0),
-    #     },
-    # )
-    
+
     push_robot = EventTerm(
         func=mdp.push_by_setting_velocity,
         mode="interval",
@@ -393,7 +373,6 @@ class RewardsCfg:
 
     # -- posture
     stand_still = RewTerm(func=mdp.stand_still, weight=-0.1)
-    # lin_vel_z_l2 = RewTerm(func=mdp.lin_vel_z_l2, weight=-1.0)
     pelvis_orientation_l2 = RewTerm(
         func=mdp.link_orientation,
         weight=-1.0,
@@ -447,37 +426,22 @@ class RewardsCfg:
             ),
         },
     )
-    sound_suppression = RewTerm(
-        func=mdp.sound_suppression, weight=-0.5,
-        params={
-            "sensor_cfg": SceneEntityCfg(
-                "contact_forces", body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
-                preserve_order=True,
-            ),
-            "asset_cfg": SceneEntityCfg(
-                "robot", body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
-                preserve_order=True,
-            ),
-            "contact_threshold": 1.0,
-        },
-    )
     feet_contact_force_l2 = RewTerm(
-        func=mdp.feet_contact_force_l2, weight=-3.0,
+        func=mdp.feet_contact_force_l2, weight=-1.0,
         params={
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_ankle_roll_link"),
             "asset_cfg": SceneEntityCfg("robot"),
-            "force_threshold": 2.0,
+            "force_threshold": 1.5,
             "command_name": "base_velocity",
-            "low_force_threshold": 1.2,
-            "low_speed": 1.2,
+            "low_force_threshold": 1.0,
+            "low_speed": 1.5,
             "high_speed": 2.0,
-            "peak_weight": 1.0,
-            "mean_weight": 0.0,
-            "rising_weight": 0.0,
+            "peak_weight": 2.0 / 3.0,
+            "mean_weight": 1.0 / 3.0,
         },
     )
     feet_impact_velocity_l2 = RewTerm(
-        func=mdp.feet_impact_velocity_l2, weight=-0.3,
+        func=mdp.feet_impact_velocity_l2, weight=0.0,
         params={
             "sensor_cfg": SceneEntityCfg("contact_forces", body_names=".*_ankle_roll_link"),
             "asset_cfg": SceneEntityCfg("robot", body_names=".*_ankle_roll_link"),
@@ -505,7 +469,6 @@ class RewardsCfg:
         weight=-0.1,
         params={
             "limit_ratio": 0.95,
-            "use_substep_peak": True,
             "asset_cfg": SceneEntityCfg("robot", joint_names=[".*"]),
         },
     )

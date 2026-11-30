@@ -31,7 +31,6 @@
 
 from isaaclab.envs.mdp import *
 from isaaclab_tasks.core.velocity.mdp import *
-from robolab.utils.newton_mdp_events import randomize_rigid_body_com
 
 from .events import *
 from .observations import *

@@ -1,4 +1,4 @@
-"""Bind a torchrun worker before imports/allocations, then exec its training script."""
+"""Bind a torchrun worker to its GPU and that GPU's CPUs before imports/allocations, then exec its script."""
 
 import argparse
 import csv
@@ -54,6 +54,9 @@ def main(argv=None):
     # All subsequently created threads inherit this affinity. Anonymous replay
     # allocations can then first-touch locally; actual placement must be checked.
     os.sched_setaffinity(0, placement["cpus"])
+    # Expose only this rank's GPU. With every GPU visible, each worker opens a CUDA context
+    # (about 0.5 GiB) on all of them, including the GPUs that other ranks train on.
+    os.environ["CUDA_VISIBLE_DEVICES"] = placement["gpu"]
     os.execv(sys.executable, [sys.executable, args.script, *args.args])
 
 

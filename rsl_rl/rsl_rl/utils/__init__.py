@@ -10,6 +10,7 @@ from .neptune_log_writer import NeptuneLogWriter
 from .utils import (
     check_nan,
     compile_model,
+    distributed_device_index,
     get_param,
     reduce_gradients_in_buckets,
     resolve_callable,
@@ -28,6 +29,7 @@ __all__ = [
     "WandbLogWriter",
     "check_nan",
     "compile_model",
+    "distributed_device_index",
     "get_param",
     "reduce_gradients_in_buckets",
     "resolve_callable",

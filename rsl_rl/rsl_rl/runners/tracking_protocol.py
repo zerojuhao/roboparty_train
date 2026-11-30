@@ -41,6 +41,8 @@ def tracking_environment_config(training_cfg, mode, seed):
                                           "restitution_range": (0.0, 0.0)},
         "randomize_rigid_body_com": {"com_range": {axis: (0.0, 0.0) for axis in "xyz"}},
         "randomize_camera_installation": {"position_error": 0.0, "angle_error_rpy": (0.0, 0.0, 0.0)},
+        "randomize_camera_offset": {"offset_pose_ranges": {
+            axis: (0.0, 0.0) for axis in ("x", "y", "z", "roll", "pitch", "yaw")}},
     }
     for name, value in vars(cfg.events).items():
         if value is None:
@@ -54,6 +56,12 @@ def tracking_environment_config(training_cfg, mode, seed):
     for group in vars(cfg.observations).values():
         if hasattr(group, "enable_corruption"):
             group.enable_corruption = False
+    if hasattr(cfg.scene, "camera"):
+        pipeline = cfg.scene.camera.noise_pipeline
+        cfg.scene.camera.noise_pipeline = {
+            name: operator for name, operator in pipeline.items()
+            if name not in ("gaussian_noise", "scale_randomization", "random_conv", "pixel_failures")
+        }
     for actuator in cfg.scene.robot.actuators.values():
         if hasattr(actuator, "rfi_lim"):
             actuator.rfi_lim = 0.0

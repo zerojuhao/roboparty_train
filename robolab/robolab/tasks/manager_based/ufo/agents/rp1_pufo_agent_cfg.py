@@ -200,7 +200,12 @@ class RP1PUFORunnerCfg(RslRlBaseRunnerCfg):
     use_bf16_amp: bool = True
     matmul_precision: str = "high"
 
-    eval_interval_steps: int = 3_200_000
+    eval_interval_steps: int = 800_000
+    tracking_eval_robustness_every: int = 4
+    tracking_eval_modes: tuple[str, ...] = ("nominal", "robustness")
+    tracking_eval_seed: int = 42
+    tracking_eval_priority_mode: str = "nominal"
+    rollout_expert_variable_length: bool = True
     # Keep train/* and Reward/* at one point per update phase.
     log_every_update: bool = True
     # Controls sparse depth-gradient diagnostics, not the main train/reward cadence.

@@ -1,5 +1,4 @@
 from isaaclab.envs.mdp import *
-from robolab.utils.newton_mdp_events import randomize_rigid_body_com
 
 from .commands import *
 from .observations import *

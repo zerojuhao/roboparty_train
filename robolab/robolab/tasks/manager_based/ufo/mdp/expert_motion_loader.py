@@ -109,6 +109,8 @@ class MotionExpertBuffer(TrajectoryDictBuffer):
         self._sampling_cache = {}
         self.phase_probabilities = None
         self.phase_bin_steps = 1
+        self.tracking_priorities = None
+        self.phase_variable_tail = False
 
     @property
     def capacity(self) -> int:

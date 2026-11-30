@@ -353,7 +353,15 @@ class PPOAMP(PPO):
             )
         amp_cfg = cfg["algorithm"]["amp_cfg"]
         groups = cfg["obs_groups"]
-        routes = amp_cfg["discriminators"]
+        routes = amp_cfg.get("discriminators")
+        if routes is None:
+            if amp_cfg.get("route_obs_group") is not None:
+                raise ValueError("Single-discriminator AMP must not select a route observation group")
+            routes = {"general": {
+                "all_envs": True,
+                "policy_obs_set": "discriminator",
+                "demonstration_obs_set": "discriminator_demonstration",
+            }}
         if len(routes) > 1 and not amp_cfg.get("route_obs_group") and not all(
             route.get("all_envs", False) for route in routes.values()
         ):

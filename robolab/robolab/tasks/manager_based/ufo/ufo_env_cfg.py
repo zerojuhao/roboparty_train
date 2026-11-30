@@ -75,6 +75,7 @@ class UFOCommandsCfg:
         motion_names=MOTION_NAMES,
         clip_overlap_seconds=2.0,
         phase_curriculum=True,
+        eval_curriculum=True,
         # These references descend stairs absent from the flat training scene.
         excluded_motion_names=(
             "stairs_climbing_down_loop_R_102__A301_M",
@@ -303,8 +304,11 @@ class PhysicsPresetCfg(PresetCfg):
             tolerance=1.0e-2,
             ls_iterations=80,
             update_data_interval=1,
-            njmax=4096,
-            nconmax=512,
+            # Allocation limits, not solver accuracy; an overflow raises. njmax is per environment.
+            # nconmax is a pool shared by all environments (nconmax * num_envs contacts) and sizes
+            # the convex-collision work buffers, the largest simulator allocation.
+            njmax=1024,
+            nconmax=128,
         ),
         num_substeps=2,
         debug_mode=False,

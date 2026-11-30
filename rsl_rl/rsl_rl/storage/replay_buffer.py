@@ -100,6 +100,8 @@ class TrajectoryDictBuffer:
         self._sampling_cache = {}
         self.phase_probabilities = None
         self.phase_bin_steps = 1
+        self.tracking_priorities = None
+        self.phase_variable_tail = False
 
     @property
     def capacity(self):
@@ -192,12 +194,13 @@ class TrajectoryDictBuffer:
         """
         if num_slices < 1 or max_length < 1 or not self.output_key_tp1:
             raise ValueError("Tracking requires positive sizes and next-state observations")
-        weights = self.priorities * (self.lengths >= 2)
+        priorities = self.priorities if self.tracking_priorities is None else self.tracking_priorities
+        weights = priorities * (self.lengths >= 2)
         if not bool(weights.sum() > 0):
             raise RuntimeError("No expert trajectory contains a complete transition")
         rows = torch.multinomial(weights, num_slices, replacement=True)
         lengths = (self.lengths[rows] - 1).clamp(max=max_length)
-        max_start = self.lengths[rows] - 1 - lengths
+        max_start = self.lengths[rows] - (2 if self.phase_variable_tail else 1 + lengths)
         if self.phase_probabilities is None:
             offsets = (torch.rand(num_slices, device=rows.device) * (max_start + 1)).long()
         else:
@@ -210,6 +213,7 @@ class TrajectoryDictBuffer:
             first = bins * self.phase_bin_steps
             width = (max_start - first + 1).clamp(max=self.phase_bin_steps)
             offsets = first + (torch.rand_like(width, dtype=torch.float32) * width).long()
+        lengths = torch.minimum(lengths, self.lengths[rows] - 1 - offsets)
         time = torch.arange(max_length, device=rows.device)[None]
         valid = time < lengths[:, None]
         relative = torch.minimum(time.expand(num_slices, -1), lengths[:, None] - 1)
@@ -218,6 +222,7 @@ class TrajectoryDictBuffer:
         output = self._gather_transition(indices, indices + 1)
         output["lengths"], output["valid"] = lengths, valid
         output["trajectory_ids"] = rows
+        output["start_offsets"] = offsets
         return output
 
 
@@ -230,7 +235,8 @@ class ReplayBuffer:
                  compact_depth_history: bool = False,
                  depth_history_offsets=(35, 30, 25, 20, 15, 10, 5, 0),
                  transition_outcomes: bool = False,
-                 actor_history_spec=()):
+                 actor_history_spec=(),
+                 next_row_keys=()):
         if capacity < 2 * num_envs:
             raise ValueError("replay capacity must hold at least two vector-environment steps")
         self.transition_capacity = capacity
@@ -241,6 +247,11 @@ class ReplayBuffer:
         self.output_key_tp1 = list(output_key_tp1)
         self.end_key = end_key
         self.transition_outcomes = transition_outcomes
+        # Keys also returned from the row after the sampled one, as output["next"][key]. After a
+        # terminal outcome that row belongs to another episode; the caller must mask it.
+        self.next_row_keys = tuple(next_row_keys)
+        if self.next_row_keys and not self.output_key_tp1:
+            raise ValueError("next_row_keys requires next-step outputs")
         self.terminal_observations = {}
         self.actor_history = None
         if actor_history_spec:
@@ -498,6 +509,8 @@ class ReplayBuffer:
         for k in self.output_key_tp1:
             source_idxs = current_idxs if self.transition_outcomes and k != "observation" else idxs
             output["next"][k] = _tree_map(lambda x: x[source_idxs], self.storage[k])
+        for k in self.next_row_keys:
+            output["next"][k] = _tree_map(lambda x: x[idxs], self.storage[k])
         if self.compact_depth_history and "observation" in output.get("next", {}):
             output["next"]["observation"] = self._restore_depth(output["next"]["observation"], idxs)
         if self.actor_history is not None and "observation" in output.get("next", {}):

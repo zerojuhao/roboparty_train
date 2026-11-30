@@ -47,14 +47,14 @@ class RslRlAmpCfg:
     loss_type: Literal["GAN", "LSGAN", "WGAN"] = "LSGAN"
     """Type of loss function used for the AMP discriminator (e.g., 'GAN', 'LSGAN', 'WGAN')"""
 
-    discriminators: dict[str, dict] = {
+    discriminators: dict[str, dict] | None = {
         "general": {
             "route_value": 0,
             "policy_obs_set": "discriminator",
             "demonstration_obs_set": "discriminator_demonstration",
         }
     }
-    """Discriminator routes, each with its own observations and dataset."""
+    """Optional discriminator routes. None uses one full-body discriminator for all environments."""
 
     route_obs_group: str | None = None
     """Observation group selecting the discriminator route per environment."""

@@ -13,7 +13,7 @@ import torch
 from rsl_rl.algorithms import PPO
 from rsl_rl.env import VecEnv
 from rsl_rl.models import MLPModel
-from rsl_rl.utils import check_nan, resolve_callable
+from rsl_rl.utils import check_nan, distributed_device_index, resolve_callable
 from rsl_rl.utils.logger import Logger
 
 
@@ -286,9 +286,11 @@ class OnPolicyRunner:
         }
 
         # Check if user has device specified for local rank
-        if self.device != f"cuda:{self.gpu_local_rank}":
+        device_index = distributed_device_index()
+        if self.device != f"cuda:{device_index}":
             raise ValueError(
-                f"Device '{self.device}' does not match expected device for local rank '{self.gpu_local_rank}'."
+                f"Device '{self.device}' does not match expected device 'cuda:{device_index}' "
+                f"for local rank '{self.gpu_local_rank}'."
             )
         # Validate multi-GPU configuration
         if self.gpu_local_rank >= self.gpu_world_size:
@@ -306,5 +308,5 @@ class OnPolicyRunner:
             torch.distributed.init_process_group(
                 backend="nccl", rank=self.gpu_global_rank, world_size=self.gpu_world_size
             )
-        # Set device to the local rank
-        torch.cuda.set_device(self.gpu_local_rank)
+        # Set device to this rank's GPU
+        torch.cuda.set_device(device_index)

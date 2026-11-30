@@ -162,7 +162,20 @@ class MotionLibNPZ:
                                        if bool((self._base_sampling_weights != 1).any()) else None)
         self._sampling_prob = self._default_sampling_prob
         self.phase_curriculum = None
-        if motion_lib_cfg.get("phase_curriculum", False):
+        self.eval_curriculum = None
+        if motion_lib_cfg.get("eval_curriculum", False):
+            from robolab.utils.eval_motion_curriculum import EvalMotionCurriculum, bin_features
+
+            features = bin_features(self._arrays, self._motion_starts, self._motion_num_frames, self._fps)
+            self.eval_curriculum = EvalMotionCurriculum(
+                self._motion_lengths, features, self._base_sampling_weights,
+                clusters=motion_lib_cfg["curriculum_clusters"],
+                failure_mix=motion_lib_cfg["curriculum_failure_mix"],
+                progress_mix=motion_lib_cfg["curriculum_progress_mix"],
+            )
+            self.phase_curriculum = self.eval_curriculum
+            self._sampling_prob = self.eval_curriculum.motion_probabilities()
+        elif motion_lib_cfg.get("phase_curriculum", False):
             from robolab.utils.motion_phase_curriculum import MotionPhaseCurriculum
 
             self.phase_curriculum = MotionPhaseCurriculum(self._motion_lengths)

@@ -62,7 +62,7 @@ class MotionDataTermCfg:
     command_match_temperature: float = 0.5
     """Temperature for the soft command-to-motion matching distribution."""
 
-    command_match_min_probability: float = 0.02
+    command_match_min_probability: float = 0.05
     """Minimum fraction of the configured prior retained by command matching."""
 
     command_match_velocity_scale: float = 0.5
@@ -74,7 +74,7 @@ class MotionDataTermCfg:
     command_match_direction_weight: float = 1.0
     """Weight for uncommanded-axis and opposite-direction motion penalties."""
 
-    command_match_direction_threshold: float = 0.1
+    command_match_direction_threshold: float = 0.3
     """Minimum command/motion magnitude considered active for direction matching."""
 
     command_match_static_threshold: float = 0.0
@@ -83,7 +83,7 @@ class MotionDataTermCfg:
     command_match_static_motion_names: tuple[str, ...] = ()
     """Motion names reserved for commands below ``command_match_static_threshold``."""
 
-    command_match_cruise_speed_threshold: float = 0.0
+    command_match_cruise_speed_threshold: float = 0.3
     """Planar-speed gate (m/s) for command-match clip features.
 
     Frames with ``hypot(vx, vy)`` at or above this value are averaged into the

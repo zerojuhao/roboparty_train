@@ -206,9 +206,9 @@ class RP1UFORunnerCfg(RslRlBaseRunnerCfg):
     # "high" enables TF32 for fp32 matrix multiplications; use "highest" for pure fp32.
     matmul_precision: str = "high"
 
-    # Original 384M run evaluated every 3.2M env steps; 400 iterations x 8192
-    # env steps = 3.28M.
-    eval_interval_steps: int = 3_200_000
+    # Nominal curriculum feedback every 0.8M steps; robustness every fourth round.
+    eval_interval_steps: int = 800_000
+    tracking_eval_robustness_every: int = 4
     log_interval_steps: int = 384_000
     # Optional capture of one minibatch after the chosen collection/update phase.
     profile_update_phase: int = 0

@@ -50,6 +50,23 @@ def _aligned_kinematics(
             actual_rotation, target_rotation, aligned_rotation)
 
 
+def tracking_failure_metrics(body_position, root_quaternion, target_body_position, target_root_quaternion):
+    """PartyMimic-style failure with custom height tolerance: > .3 m or |R22 delta| > .8.
+
+    Coordinates are world height relative to the same environment origin;
+    neither yaw alignment nor terrain-clearance subtraction changes this rule.
+    """
+    height_error = np.abs(np.asarray(body_position)[:, 0, 2] - np.asarray(target_body_position)[:, 0, 2])
+    actual_r22 = Rotation.from_quat(root_quaternion).as_matrix()[:, 2, 2]
+    target_r22 = Rotation.from_quat(target_root_quaternion).as_matrix()[:, 2, 2]
+    failed = (height_error > 0.3) | (np.abs(actual_r22 - target_r22) > 0.8)
+    # Frame zero is the initialized pose, not a simulated transition.
+    indices = np.flatnonzero(failed[1:]) + 1
+    first = int(indices[0]) if len(indices) else -1
+    return {"tracking_failed": float(first >= 0), "first_failure_frame": float(first),
+            "survival_fraction": float((first - 1) / (len(failed) - 1)) if first >= 0 else 1.0}
+
+
 def tracking_phase_errors(
     body_position, root_quaternion, body_link_velocity,
     target_body_position, target_root_quaternion, target_body_link_velocity,
@@ -137,7 +154,7 @@ def write_tracking_kinematics(log_dir, global_step, motion_keys, clips):
     metric_keys = [key for key in metric_keys if key not in ("emd", "obs_state_emd")]
     if not metric_keys:
         return
-    path = Path(log_dir) / "tracking_kinematics_clips.csv"
+    path = Path(log_dir) / "tracking_kinematics_v2_clips.csv"
     header = ["motion_name", "motion_id", "timestep", *metric_keys]
     exists = path.exists()
     if exists:

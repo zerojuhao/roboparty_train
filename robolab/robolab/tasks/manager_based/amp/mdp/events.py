@@ -306,7 +306,7 @@ def reset_from_ref(
     animation: str = "animation",
     asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
 ) -> None:
-    """Write clip joints, orientation, and velocity. Keep reset_base xy; z from robot init_state.
+    """Write clip joints, orientation, and velocity at the environment's xy origin.
 
     Motion clip root height is not used: clips can float or penetrate. Ground contact
     comes from ``ArticulationCfg.init_state.pos[2]``.
@@ -332,8 +332,7 @@ def reset_from_ref(
     robot.write_joint_velocity_to_sim_index(velocity=joint_vel, env_ids=env_ids)
 
     root_states = robot.data.default_root_state.torch[env_ids].clone()
-    root_xy = robot.data.root_link_state_w.torch[env_ids, :2]
-    root_states[:, 0:2] = root_xy
+    root_states[:, 0:2] = env.scene.env_origins[env_ids, :2]
     root_states[:, 2] = env.scene.env_origins[env_ids, 2] + float(robot.cfg.init_state.pos[2])
     root_states[:, 3:7] = animation_term.get_root_quat(env_ids)[:, 0]
     root_states[:, 7:10] = animation_term.get_root_vel_w(env_ids)[:, 0]

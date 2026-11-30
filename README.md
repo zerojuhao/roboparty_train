@@ -8,9 +8,8 @@ RP1 and RPO policy training with Isaac Lab 3.0, Newton/MJWarp, and a locally mod
 
 ```text
 robolab/robolab/       Robot definitions, tasks, sensors, and utilities
-robolab/scripts/       Training, evaluation, export, and diagnostic tools
+robolab/scripts/       Training, export, MuJoCo sim2sim, and diagnostic tools
 rsl_rl/rsl_rl/             Modified algorithms and runners
-rsl_rl/tests/              Training-library tests
 robolab/robolab/data/  Local robot assets and unified motion data
 ```
 
@@ -37,13 +36,14 @@ The repository includes the robot assets and unified datasets below. A checkout 
 
 ```text
 robolab/robolab/data/
-  robots/rp1/  RP1 URDF, MJCF, and meshes
-  robots/rpo/    RPO URDF, MJCF, and meshes
+  robots/roboparty/rp1/  RP1 description used by the training configs (URDF, MJCF, meshes)
+  robots/rp1/            RP1 MJCF, simple terrain, compiled physics JSON, and meshes
+  robots/rpo/            RPO URDF, MJCF, and meshes
   motions/
-    rp1/                  RP1 AMP, Parkour, and SSR
-    rp1_upper_run_bounded/ RP1 AMP upper-body reference
+    rp1/                  RP1 AMP, Parkour, and SSR; locomotion clips for UFO/PUFO
+    rp1_action/           RP1 action and gesture clips for UFO/PUFO
     rpo/                  RPO AMP, Parkour, and BeyondMimic
-    rp1_lafan/            UFO/PUFO NPZ clips (no nested directory or JSON index)
+    rp1_lafan/            UFO/PUFO LAFAN clips (no nested directory or JSON index)
 ```
 
 All training clips use `roboparty_motion_v1` NPZ with `allow_pickle=False`. Metadata includes `format`, `fps`, `quaternion_order="xyzw"`, `joint_order="urdf"`, and `joint_names`. Identity rotation is `[0, 0, 0, 1]`. Joint columns follow non-fixed URDF declaration order; robot configurations explicitly select this order. Loaders validate names and map columns once at startup.
@@ -56,18 +56,18 @@ All training clips use `roboparty_motion_v1` NPZ with `allow_pickle=False`. Meta
 
 Positions are metres, joint angles radians, and world-space velocities retain source semantics. Full-body tracks put `base_link` first. AMP retains its forward-difference velocity calculation and key-body measurements. Conversion does not invent missing body tracks, retarget, resample, or smooth motions. NPZ compression is lossless.
 
-UFO/PUFO reads NPZ files directly from `motions/rp1_lafan/`, in sorted filename order. Each file supplies its own joint/body names, fps and quaternion convention. Override the directory with `UFO_MOTION_DIR` or training's `--motion_dir`; export and sim2sim use `--motion-dir`. Old manifest path arguments remain accepted as directory aliases, but no JSON index is read. A `.npz` extension alone does not establish compatible conventions.
+UFO/PUFO read NPZ files directly from `motions/rp1_lafan/`, `motions/rp1/`, and `motions/rp1_action/`; [lafan_selected.py](robolab/robolab/tasks/manager_based/ufo/lafan_selected.py) names the clips used from each directory. Each file supplies its own joint/body names, fps and quaternion convention. Override the directory with `UFO_MOTION_DIR` or training's `--motion_dir`; export and sim2sim use `--motion-dir`. Old manifest path arguments remain accepted as directory aliases, but no JSON index is read. A `.npz` extension alone does not establish compatible conventions.
 
 Retarget motions with external tools and prepare NPZ files that follow the schema above before training. Legacy retargeting, CSV/PKL preparation, and one-time migration scripts have been removed. Runtime validation and name-based mapping remain in [motion_npz.py](robolab/robolab/utils/motion_npz.py); this module does not retarget motions or infer missing tracks or source conventions.
 
-The current slimmed local dataset contains 125 clips, approximately 752 MiB in total:
+The tracked dataset contains 175 clips, approximately 67 MiB in total:
 
 | Directory | Clips | NPZ Size |
 | --- | ---: | ---: |
-| `rp1` | 36 | 2.1 MiB |
-| `rpo` | 33 | 6.0 MiB |
-| `rp1_upper_run_bounded` | 1 | Less than 0.1 MiB |
-| `rp1_lafan` | 55 | 743.5 MiB |
+| `rp1` | 46 | 1.7 MiB |
+| `rp1_action` | 41 | 0.7 MiB |
+| `rpo` | 33 | 2.1 MiB |
+| `rp1_lafan` | 55 | 62.5 MiB |
 
 These files belong under `robolab/robolab/data/motions/`. Original motions, intermediate PKLs, dataset JSON indexes, and duplicate backups are not needed at runtime. Robot assets belong under the sibling `robots/` directory; their physics and terrain JSON files are still required.
 
@@ -77,7 +77,9 @@ Motion data does not inherit the source-code license. [Ubisoft LAFAN1](https://g
 
 Train from the repository root. The entry point is `robolab/scripts/rsl_rl/train.py`. Common task IDs: `RP1-AMP`, `RP1-AMP-Soft`, `RP1-Parkour`, `RP1-SSR`, `RP1-UFO`, `RP1-PUFO`, `RPO-AMP`, `RPO-Parkour`.
 
-`RP1-AMP-Soft` consolidates Interaction and Mixed using the current Mixed behavior: one actor, a full-body discriminator for commanded environments, and a lower-body discriminator for compliance environments. Configuration lives in `rp1_amp_soft_env_cfg.py`; new runs use `rp1_amp_soft`. Old task IDs remain aliases with their original log directories. Current Mixed checkpoints work with `RP1-AMP-Soft-Play --checkpoint /absolute/path/model_N.pt`; resuming also accepts absolute checkpoint paths. Observation ordering, networks, and reward parameters are unchanged. This rename does not migrate older observation formats.
+`RP1-AMP-Soft` consolidates Interaction and Mixed using the current Mixed behavior: one actor, a full-body discriminator for commanded environments, and a lower-body discriminator for compliance environments. Configuration lives in `rp1_amp_soft_env_cfg.py`; new runs use `rp1_amp_soft`. Old task IDs remain aliases with their original log directories. Play a checkpoint with `RP1-AMP-Soft-Play --checkpoint /absolute/path/model_N.pt`; resuming also accepts absolute checkpoint paths. Older observation formats are not migrated.
+
+Interaction environments receive external loads from the `sustained_standing_push` event: point forces on the arm links, horizontal torso pulls, torso yaw torques, and direct arm-joint torques, on independent arm and torso schedules. Each load lasts a random 0-7 s and is always released abruptly, so the policy also sees very short contacts and sudden unloading. Joint friction and armature are rescaled and a hidden joint setpoint offset is redrawn at every reset; link masses are rescaled at startup. The ranges are set in `SoftEventCfg`. The actor includes proprioceptive velocity and force estimators trained from the same rollouts.
 
 ```bash
 export UV_PROJECT_ENVIRONMENT=/data/zym/uv/roboparty/.venv
@@ -98,7 +100,7 @@ uv run python -m torch.distributed.run --standalone --nproc_per_node=8 \
 
 Resume compatible runs with `--resume --load_run RUN --checkpoint model_N.pt`. The URDF migration changes AMP discriminator inputs, including upper-body inputs. Legacy AMP/Parkour/SSR/BeyondMimic checkpoints are rejected until explicitly migrated; equal tensor dimensions do not imply compatible joint semantics. Start a new run for the new convention. Running processes are not migrated automatically.
 
-RP1 UFO and PUFO use the same selected 40-clip LAFAN motion subset. UFO remains a flat, non-visual task, but now uses the shared terrain-contact reward terms, proprioceptive yaw-frame velocity estimator, and heading/velocity context critics; PUFO adds the depth and terrain branches.
+RP1 UFO and PUFO share the motion selection in `lafan_selected.py`: a 40-clip LAFAN subset plus RP1 locomotion and action clips. UFO remains a flat, non-visual task with the shared terrain-contact reward terms, proprioceptive yaw-frame velocity estimator, and heading/velocity context critics; PUFO adds the depth and terrain branches. The world-model and MBFB imagination stack has been removed, so UFO trains without imagined rollouts. At 1024 environments `RP1-UFO` peaks at about 32 GB of GPU memory when training starts; use fewer environments on 32 GB cards.
 
 ## Evaluation and Export
 
@@ -114,11 +116,17 @@ uv run python robolab/scripts/rsl_rl/export_pufo_deploy.py \
 
 PUFO export also needs saved run configuration and motion data.
 
-MJCF and compiled physics assets live in `robolab/robolab/data/robots/rp1/mjcf/`: `rp1_simple_terrain/` contains the terrain, and `robot_24dof_newton_physics.json` contains nominal compiled collision/contact/solver data. The shared `robolab.utils.mujoco_physics` utility applies these assets without loading a checkpoint; motor limits are resolved from the URDF and supplied actuator configuration. Other tasks can use their own assets through the same utility, not inherit PUFO parameters implicitly. Regenerate the physics JSON with `scripts/tools/export_mujoco_physics.py --model MODEL.mjb --urdf ROBOT.urdf --output ASSET.json --physics-dt SECONDS` from a nonrandomized, single-robot Newton model with a ground plane.
+MuJoCo sim2sim checks live under `robolab/scripts/mujoco/`; pick the entry point that matches the policy's task and deployment contract, and see each script's `--help`. `sim2sim_rp1_amp.py` and `sim2sim_rp1_pufo.py` load a training checkpoint together with the run's saved `params/`, `sim2sim_rp1_ufo.py` takes an `export_ufo_deploy.py` output directory, and `sim2sim_rp1_parkour.py` takes the exported depth-encoder and actor ONNX graphs. These four render offscreen (`MUJOCO_GL=egl`; `--headless` for Parkour) and can write videos. The RPO scripts open an interactive viewer and need a display.
+
+The RP1 entry points use `robolab.utils.mujoco_actuators.RoboPartyMujocoActuator`, which instantiates the training `RoboPartyActuator` for PD, torque-speed rolloff, and braking, with actuator delay and random feed-forward torque disabled for nominal evaluation. AMP and PUFO read the robot configuration saved with the run; Parkour accepts `--env-config params/env.yaml`, otherwise uses the `--checkpoint` run's configuration, and falls back to the current `roboparty.py` defaults.
+
+MJCF and compiled physics assets live in `robolab/robolab/data/robots/rp1/mjcf/`: `rp1_simple_terrain/` contains the terrain, and `robot_24dof_newton_physics.json` contains nominal compiled collision/contact/solver data. The shared `robolab.utils.mujoco_physics` utility applies these assets without loading a checkpoint; motor limits are resolved from the URDF and supplied actuator configuration. Other tasks can use their own assets through the same utility, not inherit PUFO parameters implicitly. `sim2sim_rp1_pufo.py` and `sim2sim_rp1_ufo.py` accept `--physics-asset PATH` to select another asset. Regenerate the physics JSON with `scripts/tools/export_mujoco_physics.py --model MODEL.mjb --urdf ROBOT.urdf --output ASSET.json --physics-dt SECONDS` from a nonrandomized, single-robot Newton model with a ground plane.
 
 The terrain assets `rp1_simple_terrain/rp1_simple_terrain.xml` and `rp1_simple_terrain/meta.json` are pre-generated; the old machine-specific terrain exporter has been removed. The metadata supplies reset positions and terrain descriptions, while `robot_24dof_newton_physics.json` supplies Newton collision, contact, and solver parameters. Both JSON files use indented formatting. The physics exporter above regenerates only the physics JSON, not the terrain. Install both terrain files from the robot asset bundle; an external UFO checkout is not required.
 
 With Isaac Lab 3, `effort_limit_sim` is a solver-joint limit alias, not the explicit actuator's internal torque limit. Set `actuator_effort_limit` explicitly when that is intended. This asset reorganization does not change training motor settings.
+
+Read actuator torques through `articulation.actuators.applied_effort`; `ArticulationData.applied_torque` is a deprecated alias of the same buffer in Isaac Lab 3. AMP environments also keep `env.torque_ratio_peak`, the peak of |applied effort| / effort limit over the physics substeps of the current policy step, which `joint_torque_saturation_l2` reads.
 
 ## Script Guide
 
@@ -132,6 +140,7 @@ Paths below are relative to `robolab/scripts/`. Standalone diagnostic tools need
 | `tools/list_envs.py` | Lists registered RoboLab task IDs without launching Kit. |
 | `tools/visualize_robot.py`, `tools/visualize_terrain.py`, `tools/visualize_depth_domain_randomization.py` | Inspect robot joint/link order, terrain, and camera noise. Keep as optional diagnostics; these use AppLauncher-based scenes. |
 | `bind_gpu_local_rank.py` | Optional torchrun wrapper binding each worker to CPUs local to its GPU. Requires explicit `CUDA_VISIBLE_DEVICES` and Linux NUMA topology. |
+| `mujoco/sim2sim_*.py` | MuJoCo deployment checks with task-specific observation/action contracts. The RP1 AMP, UFO, and PUFO entries run offscreen; the RPO entries need a display and have not been re-validated against current policies. |
 
 A GPU environment smoke test:
 

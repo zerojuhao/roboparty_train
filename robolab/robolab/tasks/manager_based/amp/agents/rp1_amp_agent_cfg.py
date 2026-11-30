@@ -44,7 +44,7 @@ class RP1AmpRunnerCfg(RslRlOnPolicyRunnerCfg):
         value_loss_coef=1.0,
         use_clipped_value_loss=True,
         clip_param=0.2,
-        entropy_coef=0.006,
+        entropy_coef=0.01,
         num_learning_epochs=5,
         num_mini_batches=4,
         learning_rate=1.0e-4,
@@ -66,21 +66,12 @@ class RP1AmpRunnerCfg(RslRlOnPolicyRunnerCfg):
             disc_linear_weight_decay=1.0e-2,
             disc_learning_rate=5.0e-5,
             disc_max_grad_norm=1.0,
-            disc_num_updates=4,
             amp_discriminator=RslRlAmpCfg.AMPDiscriminatorCfg(
-                hidden_dims=[256, 128],
+                hidden_dims=[1024, 512],
                 activation="elu",
                 style_reward_scale=2.0,
                 task_style_lerp=0.3,
             ),
-            discriminators={
-                "general": {
-                    "all_envs": True,
-                    "policy_obs_set": "discriminator",
-                    "demonstration_obs_set": "discriminator_demonstration",
-                    "amp_discriminator": {"hidden_dims": [256, 128]},
-                },
-            },
             loss_type="LSGAN",
         ),
     )

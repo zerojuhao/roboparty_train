@@ -27,6 +27,10 @@ class UFOMotionCommand(CommandTerm):
                 "min_clip_seconds": cfg.min_clip_seconds,
                 "clip_overlap_seconds": cfg.clip_overlap_seconds,
                 "phase_curriculum": cfg.phase_curriculum,
+                "eval_curriculum": cfg.eval_curriculum,
+                "curriculum_clusters": cfg.curriculum_clusters,
+                "curriculum_failure_mix": cfg.curriculum_failure_mix,
+                "curriculum_progress_mix": cfg.curriculum_progress_mix,
                 "excluded_motion_names": cfg.excluded_motion_names,
                 "motion_names": getattr(cfg, "motion_names", None),
                 "joint_names": list(env.scene[cfg.asset_name].joint_names),
@@ -111,6 +115,10 @@ class UFOMotionCommandCfg(CommandTermCfg):
     min_clip_seconds: float = 1.0
     clip_overlap_seconds: float = 0.0
     phase_curriculum: bool = False
+    eval_curriculum: bool = False
+    curriculum_clusters: int = 24
+    curriculum_failure_mix: float = 0.3
+    curriculum_progress_mix: float = 0.2
     excluded_motion_names: tuple[str, ...] = ()
     resampling_time_range: tuple[float, float] = (1.0e9, 1.0e9)
     debug_vis: bool = False

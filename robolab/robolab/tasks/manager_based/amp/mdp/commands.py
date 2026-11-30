@@ -63,7 +63,7 @@ class FilteredUniformVelocityCommand(UniformVelocityCommand):
     keep only one axis, and the remainder keep every sampled axis.
 
     With ``per_env_speed_caps`` each environment samples forward speed below its
-    own cap (``speed_caps``, raised/lowered by ``SpeedTrackingCurriculum``) and
+    own cap (``speed_caps``, raised/lowered by ``VelocityTrackingCurriculum``) and
     accumulates episode tracking scores ``tracking_xy``/``tracking_yaw``.
     """
 
@@ -204,6 +204,6 @@ class FilteredUniformVelocityCommandCfg(UniformVelocityCommandCfg):
     max_lin_velocity: float | None = None
     """Optional cap on the combined XY command, including diagonal motion."""
     per_env_speed_caps: bool = False
-    """Give every environment its own forward-speed cap for ``SpeedTrackingCurriculum``."""
+    """Give every environment its own forward-speed cap for ``VelocityTrackingCurriculum``."""
     log_success_rate: bool = True
     """Keep Isaac Lab's ``Metrics/success_rate`` log entry."""

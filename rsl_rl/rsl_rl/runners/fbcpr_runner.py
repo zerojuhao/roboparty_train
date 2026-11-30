@@ -26,6 +26,7 @@ from ..algorithms.pufo import PufoAgent
 from ..storage.replay_buffer import ReplayBuffer
 from ..storage.replay_checkpoint import load_replay, save_replay
 from ..utils.finite import check_finite_tree, nonfinite_flag, raise_nonfinite_details
+from ..utils.utils import distributed_device_index
 from .tracking_evaluation import (
     PersistentTrackingEvaluator, gather_tracking_shards_via_files, isolated_evaluator_device,
     merge_tracking_shards, motion_shard,
@@ -36,10 +37,12 @@ from .tracking_protocol import configured_tracking_modes, tracking_chunk_seed, t
 DEFAULT_RSL_RL_LOG_ROOT = "/data/zym/roboparty_train/logs/rsl_rl"
 
 
+DEFAULT_BUFFER_STEPS_PER_ENV = 5000
+
+
 def replay_capacity(cfg, num_envs: int) -> int:
-    steps = getattr(cfg, "buffer_steps_per_env", None)
-    if steps is None:
-        return cfg.buffer_size
+    """Per-rank replay capacity in transitions: local environments * retained steps per environment."""
+    steps = getattr(cfg, "buffer_steps_per_env", DEFAULT_BUFFER_STEPS_PER_ENV)
     if type(steps) is not int or steps < 2:
         raise ValueError("buffer_steps_per_env must be an integer of at least 2.")
     return num_envs * steps
@@ -366,6 +369,7 @@ class FbCprRunner:
                 ("state", 24, 48, UFO_HISTORY_LENGTHS["joint_vel"]),
                 ("state", 48, 51, UFO_HISTORY_LENGTHS["projected_gravity"]),
             ),
+            next_row_keys=("z",) if self.context_enabled else (),
         )}
         self._expert_built = False
         self._z = None
@@ -406,7 +410,7 @@ class FbCprRunner:
         if self.is_distributed:
             if not torch.distributed.is_initialized():
                 torch.distributed.init_process_group("nccl")
-            self.device = f"cuda:{local_rank}"
+            self.device = f"cuda:{distributed_device_index()}"
             torch.cuda.set_device(self.device)
             # Evaluation and replay disk I/O must not hold an NCCL collective open.
             self._eval_group = torch.distributed.new_group(
@@ -510,7 +514,45 @@ class FbCprRunner:
             buffer.set_phase_probabilities(command.motion_lib.phase_probabilities(),
                                            bin_steps=round(curriculum.bin_seconds / self.control_dt))
         self.replay["expert_slicer"] = buffer
+        if command.motion_lib.eval_curriculum is not None:
+            self._sync_eval_curriculum()
         self._expert_built = True
+
+    def _sync_eval_curriculum(self):
+        motion = self._mgr_env.command_manager.get_term("motion").motion_lib
+        curriculum = motion.eval_curriculum
+        motion._sampling_prob = curriculum.motion_probabilities()
+        expert = self.replay.get("expert_slicer")
+        if expert is not None:
+            expert.tracking_priorities = motion._sampling_prob[expert.motion_ids]
+            expert.phase_variable_tail = True
+            expert.set_phase_probabilities(curriculum.probabilities()[expert.motion_ids],
+                                           bin_steps=round(1.0 / self.control_dt))
+
+    def _eval_curriculum_checkpoint(self):
+        motion = self._mgr_env.command_manager.get_term("motion").motion_lib
+        curriculum = motion.eval_curriculum
+        if curriculum is None:
+            return None
+        return {"motion_keys": list(map(str, motion._motion_data_keys)),
+                "motion_lengths": motion._motion_lengths.cpu(), "control_dt": self.control_dt,
+                "failure_mix": curriculum.failure_mix, "progress_mix": curriculum.progress_mix,
+                "state": {key: value.cpu().clone() for key, value in curriculum.state_dict().items()}}
+
+    def _restore_eval_curriculum(self, saved):
+        motion = self._mgr_env.command_manager.get_term("motion").motion_lib
+        if saved is None or motion.eval_curriculum is None:
+            return
+        expected = self._eval_curriculum_checkpoint()
+        for key in ("motion_keys", "control_dt", "failure_mix", "progress_mix"):
+            if saved[key] != expected[key]:
+                raise ValueError(f"Evaluation curriculum checkpoint mismatch: {key}")
+        if not torch.equal(saved["motion_lengths"], expected["motion_lengths"]):
+            raise ValueError("Evaluation curriculum checkpoint mismatch: motion_lengths")
+        if not torch.equal(saved["state"]["labels"], expected["state"]["labels"]):
+            raise ValueError("Evaluation curriculum checkpoint mismatch: clusters")
+        motion.eval_curriculum.load_state_dict(saved["state"])
+        self._sync_eval_curriculum()
 
     def _obs_dict(self, obs_buf: dict, with_history=True):
         if self.visual_enabled:
@@ -1050,6 +1092,11 @@ class FbCprRunner:
         ids = motion_shard(count, self.gpu_global_rank, world_size)
         combined = {}
         for eval_mode in configured_tracking_modes(self.cfg):
+            if (eval_mode == "robustness" and self.eval_interval_steps > 0
+                    and (global_step // self.eval_interval_steps)
+                    % getattr(self.cfg, "tracking_eval_robustness_every", 1)):
+                continue
+            eval_started = time.perf_counter()
             try:
                 result = (self._run_eval_shard(global_step, ids, eval_mode=eval_mode) if ids else
                           {"motion_keys": keys, "motion_ids": [], "sums": {}, "counts": {},
@@ -1075,6 +1122,7 @@ class FbCprRunner:
                 global_step, merged["metrics"], merged["clips"], count,
                 eval_mode=eval_mode, phase_errors=phase_errors,
             )
+            metrics["wall_seconds"] = time.perf_counter() - eval_started
             prefix = f"{eval_mode}/" if eval_mode is not None else ""
             combined.update({f"{prefix}{key}": value for key, value in metrics.items()})
             if self.is_main_process:
@@ -1102,6 +1150,11 @@ class FbCprRunner:
                 env_cfg.scene.terrain = PUFOPlaneSceneCfg().terrain
             else:
                 env_cfg = tracking_environment_config(self._mgr_env.cfg, eval_mode, seed)
+            if eval_mode == "nominal" and env_cfg.scene.terrain.terrain_type != "plane":
+                env_cfg.scene.terrain = PUFOPlaneSceneCfg().terrain
+                env_cfg.sim.physics_material = env_cfg.scene.terrain.physics_material
+            env_cfg.commands.motion.eval_curriculum = False
+            env_cfg.commands.motion.phase_curriculum = False
             env_cfg.scene.num_envs = min(self.num_envs, int(self.cfg.eval_num_envs), len(motion_ids))
             child_device, child_environment = isolated_evaluator_device(
                 self.device, self._eval_process_environment()
@@ -1174,7 +1227,7 @@ class FbCprRunner:
 
     @torch.no_grad()
     def _run_tracking_eval_on_current_env(self, global_step: int, motion_ids=None, return_shard=False):
-        from .tracking_kinematics import tracking_kinematics_metrics, tracking_phase_errors
+        from .tracking_kinematics import tracking_kinematics_metrics, tracking_phase_errors, tracking_failure_metrics
         from robolab.tasks.manager_based.ufo.mdp.motion_observations import compute_humanoid_observations_max
         from robolab.tasks.manager_based.ufo.mdp.pufo_observations import (
             align_world_vector,
@@ -1333,6 +1386,7 @@ class FbCprRunner:
                                                for name, value in snapshots.items()}
                                            for c_i, w in enumerate(chunk)})
 
+            ctx_lengths = torch.tensor([ref_obs_cache[w]["ctx"].shape[0] for w in chunk], device=self.device)
             max_ctx_chunk = max(ref_obs_cache[w]["ctx"].shape[0] for w in chunk)
             ctx_padded = torch.empty(len(chunk), max_ctx_chunk, self.cfg.z_dim, device=self.device)
             heading_padded = torch.empty(self.num_envs, max_ctx_chunk, 2, device=self.device)
@@ -1418,6 +1472,8 @@ class FbCprRunner:
                     action = self.agent.act(obs_dict, ctx_padded[assign, step], mean=True)
                 self._check_finite_tree(action, "eval_action")
                 next_obs_buf, _, dones, _ = self.env.step(self._env_action(action))
+                if bool((dones[:len_chunk].bool() & (step < ctx_lengths)).any()):
+                    raise RuntimeError("Tracking evaluation reset an active clip; post-reset states are not aligned")
                 self._check_finite_tree(dict(next_obs_buf), "eval_obs")
                 self.history.add(current_values)
                 done_envs = dones.nonzero(as_tuple=False).flatten()
@@ -1490,6 +1546,10 @@ class FbCprRunner:
                 values["target_body_position"], values["target_root_quaternion"],
                 values["target_body_link_velocity"], contact_free=values.get("contact_free"),
             ))
+            local.update(tracking_failure_metrics(
+                values["body_position"], values["root_quaternion"],
+                values["target_body_position"], values["target_root_quaternion"],
+            ))
             local["reset_root_lift_m"] = values["reset_root_lift_m"]
             if eval_mode == "nominal":
                 phase_errors[w] = tracking_phase_errors(
@@ -1545,7 +1605,14 @@ class FbCprRunner:
 
         motion_lib = self._mgr_env.command_manager.get_term("motion").motion_lib
         expert = self.replay.get("expert_slicer")
-        if eval_mode == "nominal" and phase_errors and hasattr(motion_lib, "update_phase_errors"):
+        if eval_mode == "nominal" and phase_errors and motion_lib.eval_curriculum is not None:
+            for motion_id, errors in phase_errors.items():
+                motion_lib.eval_curriculum.update(
+                    motion_id, errors, int(emd_by_clip[motion_id]["first_failure_frame"]), self.control_dt,
+                )
+            motion_lib.eval_curriculum.refresh()
+            self._sync_eval_curriculum()
+        elif eval_mode == "nominal" and phase_errors and hasattr(motion_lib, "update_phase_errors"):
             for motion_id, errors in phase_errors.items():
                 motion_lib.update_phase_errors(motion_id, errors, self.control_dt)
             if expert is not None and hasattr(expert, "set_phase_probabilities"):
@@ -1582,7 +1649,7 @@ class FbCprRunner:
                         weights[mask] = 1.0 / n
             else:
                 raise ValueError(f"Unsupported prioritization mode {mode}")
-            if not motion_lib.update_sampling_weights(weights):
+            if motion_lib.eval_curriculum is None and not motion_lib.update_sampling_weights(weights):
                 raise RuntimeError("Motion library rejected finite tracking priorities")
             if expert is None or not hasattr(expert, "update_priorities"):
                 raise RuntimeError("Prioritization requires an expert buffer with priority support")
@@ -1612,6 +1679,8 @@ class FbCprRunner:
         write_tracking_kinematics(eval_log_dir, global_step, motion_lib._motion_data_keys, emd_by_clip)
         if eval_mode is not None:
             protocol = {"mode": eval_mode, "seed": int(getattr(self.cfg, "tracking_eval_seed", 42)),
+                        "failure_rule": {"height_difference_m": 0.3, "root_r22_difference": 0.8,
+                                         "comparison": ">", "exclude_initial_frame": True},
                         "initial_state": "reference first frame plus measured penetration clearance",
                         "policy_action": "distribution mean", "motion_keys": list(map(str, motion_lib._motion_data_keys)),
                         "phase_errors_used_for_curriculum": (eval_mode == "nominal"
@@ -1684,6 +1753,7 @@ class FbCprRunner:
                     "reward_term_scales": getattr(self, "_reward_term_scales", {}),
                     "replay_checkpoint": replay_name if self.checkpoint_replay else None,
                     "motion_phase_curriculum": self._motion_curriculum_checkpoint(),
+                    "motion_eval_curriculum": self._eval_curriculum_checkpoint(),
                 }, temporary)
                 os.replace(temporary, path)
         except Exception as exc:
@@ -1731,6 +1801,8 @@ class FbCprRunner:
 
     def _motion_curriculum_checkpoint(self):
         motion = self._mgr_env.command_manager.get_term("motion").motion_lib
+        if motion.eval_curriculum is not None:
+            return None
         curriculum = getattr(motion, "phase_curriculum", None)
         if curriculum is None:
             return None
@@ -1804,7 +1876,11 @@ class FbCprRunner:
         # Checkpoints from the removed world-model plugin carry extra
         # "world_model*" entries; the agent loads only its own modules.
         if load_optimizer:
-            self._restore_motion_curriculum(payload.get("motion_phase_curriculum"))
+            motion = self._mgr_env.command_manager.get_term("motion").motion_lib
+            if motion.eval_curriculum is not None:
+                self._restore_eval_curriculum(payload.get("motion_eval_curriculum"))
+            else:
+                self._restore_motion_curriculum(payload.get("motion_phase_curriculum"))
         self.agent.load_state_dict(payload["model_state"])
         if load_optimizer and "optimizer_state" in payload:
             self.agent.load_optimizer_state_dict(payload["optimizer_state"])

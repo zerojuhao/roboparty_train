@@ -142,7 +142,8 @@ class PUFOSceneCfg(InteractiveSceneCfg):
 @configclass
 class PUFOCommandsCfg:
     motion = mdp.UFOMotionCommandCfg(
-        asset_name="robot", motion_dir=MOTION_DIR, motion_names=MOTION_NAMES
+        asset_name="robot", motion_dir=MOTION_DIR, motion_names=MOTION_NAMES,
+        clip_overlap_seconds=2.0, eval_curriculum=True,
     )
 
 
@@ -438,8 +439,9 @@ class PUFOPhysicsPresetCfg(PresetCfg):
             ls_iterations=80,
             update_data_interval=1,
             # Allocation limits, not solver accuracy. The PUFO manager rejects overflows.
-            njmax=4096,
-            nconmax=512,
+            # nconmax is a pool shared by all environments and sizes the convex-collision work buffers.
+            njmax=1024,
+            nconmax=128,
         ),
         # Refine contact integration without changing the 5 ms actuator tick.
         num_substeps=2,
